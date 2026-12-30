@@ -7,7 +7,7 @@ import toast from 'react-hot-toast';
 const Login = () => {
   const navigate = useNavigate();
   const setAuth = useAuthStore((state) => state.setAuth);
-  
+
   const [formData, setFormData] = useState({
     email: '',
     password: ''
@@ -24,7 +24,7 @@ const Login = () => {
 
     try {
       const response = await authAPI.login(formData);
-      
+
       if (response.success) {
         const { user, accessToken, refreshToken } = response.data;
         setAuth(user, accessToken, refreshToken);

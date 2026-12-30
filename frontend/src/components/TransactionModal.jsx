@@ -21,7 +21,7 @@ const TransactionModal = ({ transaction, onClose, onSuccess }) => {
   const [aiLoading, setAiLoading] = useState(false);
   const [receiptFile, setReceiptFile] = useState(null);
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
-  
+
   const [formData, setFormData] = useState({
     type: transaction?.type || 'expense',
     amount: transaction?.amount || '',
@@ -81,9 +81,12 @@ const TransactionModal = ({ transaction, onClose, onSuccess }) => {
       const response = await transactionAPI.uploadReceipt(transactionId, receiptFile);
       if (response.success) {
         toast.success('Receipt uploaded successfully');
+      } else {
+        toast.error(response.message || 'Receipt upload failed');
       }
     } catch (error) {
-      toast.error('Failed to upload receipt');
+      console.error('Receipt upload failed:', error);
+      toast.error('Receipt upload failed, but the transaction was saved');
     } finally {
       setUploadingReceipt(false);
     }
@@ -104,37 +107,37 @@ const TransactionModal = ({ transaction, onClose, onSuccess }) => {
         const response = await transactionAPI.update(transaction._id, submitData);
         if (response.success) {
           updateTransaction(transaction._id, response.data);
-          
+
           // Upload receipt if provided
           if (receiptFile) {
             await handleUploadReceipt(transaction._id);
           }
-          
+
           // Fetch notifications to check for any budget alerts
           const notifResponse = await notificationAPI.getAll();
           if (notifResponse.success) {
             setNotifications(notifResponse.data);
             setUnreadCount(notifResponse.unreadCount);
           }
-          
+
           toast.success('Transaction updated');
         }
       } else {
         const response = await transactionAPI.create(submitData);
         if (response.success) {
           addTransaction(response.data);
-          
+
           // Upload receipt if provided
           if (receiptFile) {
             await handleUploadReceipt(response.data._id);
           }
-          
+
           // Fetch notifications to check for any budget alerts triggered by this transaction
           const notifResponse = await notificationAPI.getAll();
           if (notifResponse.success) {
             setNotifications(notifResponse.data); // updating the notification store
             setUnreadCount(notifResponse.unreadCount); // updating unread count of notifications // i am polling the notifications here
-            
+
             // Show toast if there are new budget alerts
             const budgetAlerts = notifResponse.data.filter(
               n => !n.isRead && n.type === 'budget_alert'
@@ -143,7 +146,7 @@ const TransactionModal = ({ transaction, onClose, onSuccess }) => {
               toast.error(`⚠️ ${budgetAlerts[0].title}`, { duration: 5000 });
             }
           }
-          
+
           toast.success('Transaction added');
         }
       }

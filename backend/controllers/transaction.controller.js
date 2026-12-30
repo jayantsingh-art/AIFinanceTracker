@@ -3,7 +3,21 @@ import Budget from '../models/Budget.model.js';
 import { v2 as cloudinary } from 'cloudinary';
 import { createNotification, checkHighValueTransaction, checkUnusualSpending } from '../services/notification.service.js';
 
-// Cloudinary config will be initialized lazily when needed
+const configureCloudinary = () => {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const apiKey = process.env.CLOUDINARY_API_KEY;
+  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+
+  if (!cloudName || !apiKey || !apiSecret) {
+    throw new Error('Cloudinary is not configured on the server');
+  }
+
+  cloudinary.config({
+    cloud_name: cloudName,
+    api_key: apiKey,
+    api_secret: apiSecret
+  });
+};
 
 // @desc    Get all transactions for user
 // @route   GET /api/transactions
@@ -245,12 +259,7 @@ export const deleteTransaction = async (req, res) => {
 
     // Delete receipt from cloudinary if exists
     if (transaction.receipt && transaction.receipt.publicId) {
-      // Configure Cloudinary (lazy initialization)
-      cloudinary.config({
-        cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-        api_key: process.env.CLOUDINARY_API_KEY,
-        api_secret: process.env.CLOUDINARY_API_SECRET
-      });
+      configureCloudinary();
       await cloudinary.uploader.destroy(transaction.receipt.publicId);
     }
 
@@ -307,12 +316,7 @@ export const uploadReceipt = async (req, res) => {
       });
     }
 
-    // Configure Cloudinary (lazy initialization)
-    cloudinary.config({
-      cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-      api_key: process.env.CLOUDINARY_API_KEY,
-      api_secret: process.env.CLOUDINARY_API_SECRET
-    });
+    configureCloudinary();
 
     // Upload to cloudinary
     const result = await cloudinary.uploader.upload(req.file.path, {
@@ -341,7 +345,7 @@ export const uploadReceipt = async (req, res) => {
     console.error('Upload receipt error:', error);
     res.status(500).json({
       success: false,
-      message: 'Error uploading receipt'
+      message: error.message || 'Error uploading receipt'
     });
   }
 };
