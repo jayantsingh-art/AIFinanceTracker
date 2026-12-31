@@ -2,18 +2,26 @@ import React, { useEffect, useState } from 'react';
 import { budgetAPI, savingsGoalAPI, aiAPI } from '../services/api.service';
 import { useBudgetStore } from '../stores/budgetStore';
 import { useSavingsGoalStore } from '../stores/savingsGoalStore';
+import { useCategoryStore } from '../stores/categoryStore';
 import { Plus, Target, TrendingUp, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const BudgetsGoals = () => {
   const { budgets, setBudgets } = useBudgetStore();
-  const { goals, setGoals } = useSavingsGoalStore();
+  const { goals, setGoals, updateGoal } = useSavingsGoalStore();
+  const expenseCategories = useCategoryStore((state) => state.getCategories('expense'));
+  const goalCategories = useCategoryStore((state) => state.getCategories('savingsGoal'));
   const [loading, setLoading] = useState(true);
   const [aiRecommendations, setAiRecommendations] = useState(null);
   const [selectedMonth] = useState(new Date().getMonth() + 1);
   const [selectedYear] = useState(new Date().getFullYear());
   const [showBudgetModal, setShowBudgetModal] = useState(false);
   const [showGoalModal, setShowGoalModal] = useState(false);
+  const [selectedGoal, setSelectedGoal] = useState(null);
+  const [fundAmount, setFundAmount] = useState('');
+  const [addingFunds, setAddingFunds] = useState(false);
+  const [notCompletedGoals, setNotCompletedGoals] = useState([]);
+  const [completedGoals, setCompletedGoals] = useState([]);
   const [budgetForm, setBudgetForm] = useState({
     category: '',
     amount: '',
@@ -35,13 +43,19 @@ const BudgetsGoals = () => {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [budgetsRes, goalsRes] = await Promise.all([
+      const [budgetsRes, allGoalsRes, completedGoalsRes] = await Promise.all([
         budgetAPI.getAll({ month: selectedMonth, year: selectedYear }),
-        savingsGoalAPI.getAll('active')
+        savingsGoalAPI.getAll(),
+        savingsGoalAPI.getAll('completed')
       ]);
 
       if (budgetsRes.success) setBudgets(budgetsRes.data);
-      if (goalsRes.success) setGoals(goalsRes.data);
+      if (allGoalsRes.success) {
+        const allGoals = allGoalsRes.data;
+        setGoals(allGoals.filter((goal) => goal.status === 'active'));
+        setNotCompletedGoals(allGoals.filter((goal) => goal.status !== 'completed'));
+      }
+      if (completedGoalsRes.success) setCompletedGoals(completedGoalsRes.data);
     } catch (error) {
       toast.error('Failed to fetch data');
     } finally {
@@ -69,7 +83,7 @@ const BudgetsGoals = () => {
         month: selectedMonth,
         year: selectedYear
       });
-      
+
       if (response.success) {
         toast.success('Budget created successfully!');
         setShowBudgetModal(false);
@@ -85,7 +99,7 @@ const BudgetsGoals = () => {
     e.preventDefault();
     try {
       const response = await savingsGoalAPI.create(goalForm);
-      
+
       if (response.success) {
         toast.success('Savings goal created successfully!');
         setShowGoalModal(false);
@@ -104,10 +118,64 @@ const BudgetsGoals = () => {
     }
   };
 
+  const openAddFunds = (goal) => {
+    setSelectedGoal(goal);
+    setFundAmount('');
+  };
+
+  const closeAddFunds = () => {
+    if (addingFunds) return;
+    setSelectedGoal(null);
+    setFundAmount('');
+  };
+
+  const handleAddFunds = async (e) => {
+    e.preventDefault();
+    const amount = parseFloat(fundAmount);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      toast.error('Enter a valid amount greater than zero');
+      return;
+    }
+
+    try {
+      setAddingFunds(true);
+      const response = await savingsGoalAPI.addAmount(selectedGoal._id, amount);
+
+      if (response.success) {
+        const updatedGoal = response.data;
+        updateGoal(selectedGoal._id, updatedGoal);
+        setNotCompletedGoals((currentGoals) =>
+          currentGoals.map((goal) => goal._id === selectedGoal._id ? updatedGoal : goal)
+        );
+        setSelectedGoal(null);
+        setFundAmount('');
+
+        if (updatedGoal.status === 'completed') {
+          toast.success(`${updatedGoal.name} completed!`);
+          await fetchData();
+        } else {
+          toast.success(`Added $${amount.toFixed(2)} to ${updatedGoal.name}`);
+        }
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to add funds');
+    } finally {
+      setAddingFunds(false);
+    }
+  };
+
   const getBudgetColor = (percentage) => {
     if (percentage >= 100) return 'text-red-600 bg-red-50';
     if (percentage >= 80) return 'text-orange-600 bg-orange-50';
     return 'text-green-600 bg-green-50';
+  };
+
+  const isDeadlinePassed = (goal) => {
+    const deadline = new Date(goal.deadline);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return goal.status === 'active' && deadline < today;
   };
 
   if (loading) {
@@ -166,7 +234,7 @@ const BudgetsGoals = () => {
                     {budget.percentageSpent.toFixed(1)}%
                   </div>
                 </div>
-                
+
                 <div className="mb-2">
                   <div className="flex justify-between text-sm mb-1">
                     <span>${budget.spent.toFixed(2)} spent</span>
@@ -174,15 +242,14 @@ const BudgetsGoals = () => {
                   </div>
                   <div className="w-full bg-gray-200 rounded-full h-3">
                     <div
-                      className={`h-3 rounded-full transition-all ${
-                        budget.percentageSpent >= 100 ? 'bg-red-500' :
+                      className={`h-3 rounded-full transition-all ${budget.percentageSpent >= 100 ? 'bg-red-500' :
                         budget.percentageSpent >= 80 ? 'bg-orange-500' : 'bg-green-500'
-                      }`}
+                        }`}
                       style={{ width: `${Math.min(budget.percentageSpent, 100)}%` }}
                     />
                   </div>
                 </div>
-                
+
                 <p className="text-sm text-gray-600">
                   ${(budget.amount - budget.spent).toFixed(2)} remaining
                 </p>
@@ -192,23 +259,23 @@ const BudgetsGoals = () => {
         )}
       </div>
 
-      {/* Savings Goals Section */}
+      {/* Not Completed Goals Section */}
       <div className="card">
         <div className="flex justify-between items-center mb-6">
-          <h2 className="text-2xl font-bold">Savings Goals</h2>
+          <h2 className="text-2xl font-bold">Not Completed Goals</h2>
           <button onClick={() => setShowGoalModal(true)} className="btn btn-primary flex items-center gap-2">
             <Plus size={20} />
             Add Goal
           </button>
         </div>
 
-        {goals.length === 0 ? (
+        {notCompletedGoals.length === 0 ? (
           <div className="text-center py-8 text-gray-500">
-            No savings goals yet. Set your first goal!
+            No unfinished savings goals. Set your first goal!
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {goals.map((goal) => (
+            {notCompletedGoals.map((goal) => (
               <div key={goal._id} className="border rounded-lg p-4">
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex items-center gap-2">
@@ -218,7 +285,19 @@ const BudgetsGoals = () => {
                       <p className="text-sm text-gray-500">{goal.category}</p>
                     </div>
                   </div>
-                  <Target className="text-primary-600" size={20} />
+                  <div className="flex flex-col items-end gap-1">
+                    {goal.status === 'cancelled' && (
+                      <span className="px-2 py-1 rounded-full text-xs font-medium text-gray-700 bg-gray-200">
+                        Cancelled
+                      </span>
+                    )}
+                    {isDeadlinePassed(goal) && (
+                      <span className="px-2 py-1 rounded-full text-xs font-medium text-red-700 bg-red-100">
+                        Deadline passed
+                      </span>
+                    )}
+                    <Target className="text-primary-600" size={20} />
+                  </div>
                 </div>
 
                 <div className="mb-3">
@@ -251,11 +330,112 @@ const BudgetsGoals = () => {
                     </p>
                   </div>
                 </div>
+
+                {goal.status === 'active' && (
+                  <button
+                    type="button"
+                    onClick={() => openAddFunds(goal)}
+                    className="btn btn-primary w-full mt-4"
+                  >
+                    Add Funds
+                  </button>
+                )}
               </div>
             ))}
           </div>
         )}
       </div>
+
+      {/* Completed Goals Section */}
+      <div className="card">
+        <div className="flex items-center gap-2 mb-6">
+          <Target className="text-green-600" size={24} />
+          <h2 className="text-2xl font-bold">Completed Goals</h2>
+        </div>
+
+        {completedGoals.length === 0 ? (
+          <div className="text-center py-8 text-gray-500">
+            No completed savings goals yet.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {completedGoals.map((goal) => (
+              <div key={goal._id} className="border border-green-200 rounded-lg p-4 bg-green-50">
+                <div className="flex items-start justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-2xl">{goal.icon}</span>
+                    <div>
+                      <h3 className="font-semibold">{goal.name}</h3>
+                      <p className="text-sm text-gray-500">{goal.category}</p>
+                    </div>
+                  </div>
+                  <Target className="text-green-600" size={20} />
+                </div>
+
+                <div className="flex justify-between text-sm mb-2">
+                  <span className="text-gray-600">Reached</span>
+                  <span className="font-semibold text-green-700">
+                    ${goal.currentAmount.toFixed(2)} / ${goal.targetAmount.toFixed(2)}
+                  </span>
+                </div>
+
+                <div className="w-full bg-green-100 rounded-full h-3 mb-2">
+                  <div className="bg-green-600 h-3 rounded-full" style={{ width: '100%' }} />
+                </div>
+
+                <p className="text-sm text-gray-600">
+                  Completed {goal.updatedAt ? new Date(goal.updatedAt).toLocaleDateString() : 'recently'}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Add Funds Modal */}
+      {selectedGoal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg p-6 w-full max-w-md">
+            <h3 className="text-xl font-bold mb-2">Add Funds</h3>
+            <p className="text-sm text-gray-600 mb-4">
+              {selectedGoal.name} - ${Math.max(0, selectedGoal.targetAmount - selectedGoal.currentAmount).toFixed(2)} remaining
+            </p>
+            <form onSubmit={handleAddFunds}>
+              <div className="mb-4">
+                <label className="block text-sm font-medium mb-2">Amount ($)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  className="input-field"
+                  value={fundAmount}
+                  onChange={(e) => setFundAmount(e.target.value)}
+                  placeholder="0.00"
+                  required
+                  autoFocus
+                />
+              </div>
+              <div className="flex gap-3">
+                <button
+                  type="submit"
+                  disabled={addingFunds}
+                  className="btn btn-primary flex-1"
+                >
+                  {addingFunds ? 'Adding...' : 'Add Funds'}
+                </button>
+                <button
+                  type="button"
+                  onClick={closeAddFunds}
+                  disabled={addingFunds}
+                  className="btn bg-gray-200 hover:bg-gray-300 flex-1"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Add Budget Modal */}
       {showBudgetModal && (
@@ -265,14 +445,17 @@ const BudgetsGoals = () => {
             <form onSubmit={handleCreateBudget}>
               <div className="mb-4">
                 <label className="block text-sm font-medium mb-2">Category</label>
-                <input
-                  type="text"
+                <select
                   className="input-field"
                   value={budgetForm.category}
                   onChange={(e) => setBudgetForm({ ...budgetForm, category: e.target.value })}
-                  placeholder="e.g., Food, Transportation"
                   required
-                />
+                >
+                  <option value="">Select expense category</option>
+                  {expenseCategories.map((category) => (
+                    <option key={category} value={category}>{category}</option>
+                  ))}
+                </select>
               </div>
               <div className="mb-4">
                 <label className="block text-sm font-medium mb-2">Budget Amount ($)</label>
@@ -343,13 +526,9 @@ const BudgetsGoals = () => {
                   required
                 >
                   <option value="">Select category</option>
-                  <option value="Emergency Fund">Emergency Fund</option>
-                  <option value="Vacation">Vacation</option>
-                  <option value="Electronics">Electronics</option>
-                  <option value="Education">Education</option>
-                  <option value="Home">Home</option>
-                  <option value="Vehicle">Vehicle</option>
-                  <option value="Other">Other</option>
+                  {goalCategories.map((category) => (
+                    <option key={category} value={category}>{category}</option>
+                  ))}
                 </select>
               </div>
               <div className="mb-4">

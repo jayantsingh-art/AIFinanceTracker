@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { transactionAPI } from '../services/api.service';
 import { useTransactionStore } from '../stores/transactionStore';
+import { useCategoryStore } from '../stores/categoryStore';
 import { Plus, Search, Filter, Trash2, Edit, FileText, X } from 'lucide-react';
 import TransactionModal from '../components/TransactionModal';
 import toast from 'react-hot-toast';
@@ -13,6 +14,9 @@ const Transactions = () => {
   const [selectedTransaction, setSelectedTransaction] = useState(null);
   const [showFilters, setShowFilters] = useState(false);
   const [viewingReceipt, setViewingReceipt] = useState(null);
+  const getCategories = useCategoryStore((state) => state.getCategories);
+  const isValidCategory = useCategoryStore((state) => state.isValidCategory);
+  const categoryOptions = getCategories(filters.type);
 
   useEffect(() => {
     fetchTransactions();
@@ -64,6 +68,15 @@ const Transactions = () => {
     setIsModalOpen(true);
   };
 
+  const handleTypeChange = (e) => {
+    const type = e.target.value;
+    const categoryIsValid = filters.category === 'all' || isValidCategory(type, filters.category);
+    setFilters({
+      type,
+      category: categoryIsValid ? filters.category : 'all'
+    });
+  };
+
   const getTypeColor = (type) => {
     return type === 'income' ? 'text-green-600 bg-green-50' : 'text-red-600 bg-red-50';
   };
@@ -106,7 +119,7 @@ const Transactions = () => {
             <select
               className="input"
               value={filters.type}
-              onChange={(e) => setFilters({ type: e.target.value })}
+              onChange={handleTypeChange}
             >
               <option value="all">All Types</option>
               <option value="income">Income</option>
@@ -119,13 +132,9 @@ const Transactions = () => {
               onChange={(e) => setFilters({ category: e.target.value })}
             >
               <option value="all">All Categories</option>
-              <option value="Food & Drinks">Food & Drinks</option>
-              <option value="Transportation">Transportation</option>
-              <option value="Shopping">Shopping</option>
-              <option value="Entertainment">Entertainment</option>
-              <option value="Bills & Utilities">Bills & Utilities</option>
-              <option value="Salary">Salary</option>
-              <option value="Freelance">Freelance</option>
+              {categoryOptions.map((category) => (
+                <option key={category} value={category}>{category}</option>
+              ))}
             </select>
 
             <input

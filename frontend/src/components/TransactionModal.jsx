@@ -2,21 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { transactionAPI, aiAPI, notificationAPI } from '../services/api.service';
 import { useTransactionStore } from '../stores/transactionStore';
 import { useNotificationStore } from '../stores/notificationStore';
+import { useCategoryStore } from '../stores/categoryStore';
 import { X, Sparkles, Upload } from 'lucide-react';
 import toast from 'react-hot-toast';
-
-const CATEGORIES = {
-  expense: [
-    'Food & Drinks', 'Transportation', 'Shopping', 'Entertainment',
-    'Bills & Utilities', 'Healthcare', 'Education', 'Travel',
-    'Groceries', 'Rent', 'Insurance', 'Other Expense'
-  ],
-  income: ['Salary', 'Freelance', 'Investment', 'Gift', 'Other Income']
-};
 
 const TransactionModal = ({ transaction, onClose, onSuccess }) => {
   const { addTransaction, updateTransaction } = useTransactionStore();
   const { setNotifications, setUnreadCount } = useNotificationStore();
+  const categories = useCategoryStore((state) => state.categories);
   const [loading, setLoading] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [receiptFile, setReceiptFile] = useState(null);
@@ -220,7 +213,7 @@ const TransactionModal = ({ transaction, onClose, onSuccess }) => {
                 required
               >
                 <option value="">Select category</option>
-                {CATEGORIES[formData.type].map(cat => (
+                {categories[formData.type].map(cat => (
                   <option key={cat} value={cat}>{cat}</option>
                 ))}
               </select>
